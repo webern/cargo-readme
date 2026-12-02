@@ -197,7 +197,8 @@ jobs:
           git apply "$RUNNER_TEMP/bump.patch"
           git add Cargo.toml Cargo.lock
           git commit -m "$TITLE"
-          git push origin "$BRANCH"
+          # A rerun may find a stale branch from an earlier attempt; replace it.
+          git push --force origin "$BRANCH"
 
       - name: Open pull request
         env:
@@ -208,6 +209,10 @@ jobs:
         run: |
           # GITHUB_TOKEN-created PRs do not trigger other workflows, so CI
           # must be dispatched manually; the verify job is the verification.
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            echo "::notice::An open PR for $BRANCH already exists; branch was updated."
+            exit 0
+          fi
           gh pr create \
             --base main \
             --head "$BRANCH" \
