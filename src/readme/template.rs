@@ -22,15 +22,15 @@ pub fn render(
     let version: &str = cargo.version.as_ref();
 
     if let Some(template) = template {
-        process_template(
-            template,
-            readme,
+        process_template(TemplateInput {
+            template: &template,
+            readme: &readme,
             title,
             badges,
             license,
             description,
             version,
-        )
+        })
     } else {
         process_string(
             readme,
@@ -44,62 +44,72 @@ pub fn render(
     }
 }
 
-/// Process the substitutions of the template
+/// The values substituted into a template
 ///
-/// Available variable:
-/// - `{{readme}}` documentation extracted from the rust docs
-/// - `{{crate}}` crate name defined in `Cargo.toml`
-/// - `{{badges}}` badges defined in `Cargo.toml`
-/// - `{{description}}` description defined in `Cargo.toml`
-/// - `{{license}}` license defined in `Cargo.toml`
-/// - `{{version}}` version defined in `Cargo.toml`
-fn process_template(
-    mut template: String,
-    readme: String,
-    title: &str,
-    badges: &[&str],
-    license: Option<&str>,
-    description: Option<&str>,
-    version: &str,
-) -> Result<String, String> {
-    template = template.trim_end_matches("\n").to_owned();
+/// Each field maps to one placeholder: `readme` to `{{readme}}`, `title` to `{{crate}}`,
+/// `badges` to `{{badges}}`, `license` to `{{license}}`, `description` to `{{description}}`,
+/// and `version` to `{{version}}`.
+///
+/// Bundling these keeps `process_template` free of a long run of positional arguments, where
+/// the `Option<&str>` fields in particular are easy to transpose at the call site.
+#[derive(Default)]
+struct TemplateInput<'a> {
+    /// Template text containing the placeholders
+    template: &'a str,
+    /// Documentation extracted from the rust docs
+    readme: &'a str,
+    /// Crate name defined in `Cargo.toml`
+    title: &'a str,
+    /// Badges defined in `Cargo.toml`
+    badges: &'a [&'a str],
+    /// License defined in `Cargo.toml`
+    license: Option<&'a str>,
+    /// Description defined in `Cargo.toml`
+    description: Option<&'a str>,
+    /// Version defined in `Cargo.toml`
+    version: &'a str,
+}
+
+/// Process the substitutions of the template
+fn process_template(input: TemplateInput) -> Result<String, String> {
+    let mut template = input.template.trim_end_matches("\n").to_owned();
 
     if !template.contains("{{readme}}") {
         return Err("Missing `{{readme}}` in template".to_owned());
     }
 
     if template.contains("{{crate}}") {
-        template = template.replace("{{crate}}", title);
+        template = template.replace("{{crate}}", input.title);
     }
 
     if template.contains("{{badges}}") {
-        if badges.is_empty() {
+        if input.badges.is_empty() {
             let msg = "`{{badges}}` was found in template but no badges were provided";
             eprintln!("Warn: {msg}");
         }
-        let badges = badges.join("\n");
+        let badges = input.badges.join("\n");
         template = template.replace("{{badges}}", &badges);
     }
 
     if template.contains("{{license}}") {
-        if license.is_none() {
+        if input.license.is_none() {
             let msg = "`{{license}}` was found in template but no license was provided";
             eprintln!("Warn: {msg}");
         }
-        template = template.replace("{{license}}", license.unwrap_or(""));
+        template = template.replace("{{license}}", input.license.unwrap_or(""));
     }
 
     if template.contains("{{description}}") {
-        if description.is_none() {
+        if input.description.is_none() {
             let msg = "`{{description}}` was found in template but no description was provided";
             eprintln!("Warn: {msg}");
         }
-        template = template.replace("{{description}}", description.unwrap_or(""));
+        template = template.replace("{{description}}", input.description.unwrap_or(""));
     }
 
-    template = template.replace("{{version}}", version);
+    template = template.replace("{{version}}", input.version);
 
-    let result = template.replace("{{readme}}", &readme);
+    let result = template.replace("{{readme}}", input.readme);
     Ok(result)
 }
 
@@ -166,6 +176,8 @@ fn append_license(readme: String, license: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::TemplateInput;
+
     const TEMPLATE_MINIMAL: &str = "{{readme}}";
     const TEMPLATE_WITH_TITLE: &str = "# {{crate}}\n\n{{readme}}";
     const TEMPLATE_WITH_BADGES: &str = "{{badges}}\n\n{{readme}}";
@@ -178,157 +190,136 @@ mod tests {
     // process template
     #[test]
     fn template_without_readme_should_fail() {
-        let result = super::process_template(String::new(), String::new(), "", &[], None, None, "");
+        let result = super::process_template(TemplateInput::default());
         assert!(result.is_err());
         assert_eq!("Missing `{{readme}}` in template", result.unwrap_err());
     }
 
     #[test]
     fn template_with_badge_tag_but_missing_badges_should_warn() {
-        let result = super::process_template(
-            TEMPLATE_WITH_BADGES.to_owned(),
-            "readme".to_owned(),
-            "",
-            &[],
-            None,
-            None,
-            "",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_WITH_BADGES,
+            readme: "readme",
+            ..Default::default()
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!("\n\nreadme", result.unwrap());
     }
 
     #[test]
     fn template_with_license_tag_but_missing_license_should_warn() {
-        let result = super::process_template(
-            TEMPLATE_WITH_LICENSE.to_owned(),
-            "readme".to_owned(),
-            "",
-            &[],
-            None,
-            None,
-            "",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_WITH_LICENSE,
+            readme: "readme",
+            ..Default::default()
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!("readme\n\n", result.unwrap());
     }
 
     #[test]
     fn template_minimal() {
-        let result = super::process_template(
-            TEMPLATE_MINIMAL.to_owned(),
-            "readme".to_owned(),
-            "",
-            &[],
-            None,
-            None,
-            "",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_MINIMAL,
+            readme: "readme",
+            ..Default::default()
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!("readme", result.unwrap());
     }
 
     #[test]
     fn template_with_title() {
-        let result = super::process_template(
-            TEMPLATE_WITH_TITLE.to_owned(),
-            "readme".to_owned(),
-            "title",
-            &[],
-            None,
-            None,
-            "",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_WITH_TITLE,
+            readme: "readme",
+            title: "title",
+            ..Default::default()
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!("# title\n\nreadme", result.unwrap());
     }
 
     #[test]
     fn template_with_badges() {
-        let result = super::process_template(
-            TEMPLATE_WITH_BADGES.to_owned(),
-            "readme".to_owned(),
-            "",
-            &["badge1", "badge2"],
-            None,
-            None,
-            "",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_WITH_BADGES,
+            readme: "readme",
+            badges: &["badge1", "badge2"],
+            ..Default::default()
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!("badge1\nbadge2\n\nreadme", result.unwrap());
     }
 
     #[test]
     fn template_with_license() {
-        let result = super::process_template(
-            TEMPLATE_WITH_LICENSE.to_owned(),
-            "readme".to_owned(),
-            "",
-            &[],
-            Some("license"),
-            None,
-            "",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_WITH_LICENSE,
+            readme: "readme",
+            license: Some("license"),
+            ..Default::default()
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!("readme\n\nlicense", result.unwrap());
     }
 
     #[test]
     fn template_with_description_tag_but_missing_description_should_warn() {
-        let result = super::process_template(
-            TEMPLATE_WITH_DESCRIPTION.to_owned(),
-            "readme".to_owned(),
-            "",
-            &[],
-            None,
-            None,
-            "",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_WITH_DESCRIPTION,
+            readme: "readme",
+            ..Default::default()
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!("readme\n\n", result.unwrap());
     }
 
     #[test]
     fn template_with_description() {
-        let result = super::process_template(
-            TEMPLATE_WITH_DESCRIPTION.to_owned(),
-            "readme".to_owned(),
-            "",
-            &[],
-            None,
-            Some("description"),
-            "",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_WITH_DESCRIPTION,
+            readme: "readme",
+            description: Some("description"),
+            ..Default::default()
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!("readme\n\ndescription", result.unwrap());
     }
 
     #[test]
     fn template_with_version() {
-        let result = super::process_template(
-            TEMPLATE_WITH_VERSION.to_owned(),
-            "readme".to_owned(),
-            "",
-            &[],
-            None,
-            None,
-            "3.0.1",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_WITH_VERSION,
+            readme: "readme",
+            version: "3.0.1",
+            ..Default::default()
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!("readme\n\n3.0.1", result.unwrap());
     }
 
     #[test]
     fn template_full() {
-        let result = super::process_template(
-            TEMPLATE_FULL.to_owned(),
-            "readme".to_owned(),
-            "title",
-            &["badge1", "badge2"],
-            Some("license"),
-            Some("description"),
-            "3.0.2",
-        );
+        let input = TemplateInput {
+            template: TEMPLATE_FULL,
+            readme: "readme",
+            title: "title",
+            badges: &["badge1", "badge2"],
+            license: Some("license"),
+            description: Some("description"),
+            version: "3.0.2",
+        };
+        let result = super::process_template(input);
         assert!(result.is_ok());
         assert_eq!(
             "badge1\nbadge2\n\n# title\n\nreadme\n\ndescription\n\nlicense\n\n3.0.2",
