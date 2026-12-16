@@ -10,37 +10,21 @@ pub fn render(
     cargo: &Manifest,
     options: ReadmeOptions,
 ) -> Result<String, String> {
-    let title: &str = &cargo.name;
-
-    let badges: Vec<&str> = cargo.badges.iter().map(AsRef::as_ref).collect();
-    let badges: &[&str] = badges.as_ref();
-
-    let license: Option<&str> = cargo.license.as_ref().map(AsRef::as_ref);
-
-    let description: Option<&str> = cargo.description.as_ref().map(AsRef::as_ref);
-
-    let version: &str = cargo.version.as_ref();
-
     if let Some(template) = template {
+        let badges: Vec<&str> = cargo.badges.iter().map(AsRef::as_ref).collect();
+        let badges: &[&str] = badges.as_ref();
+
         process_template(TemplateInput {
             template: &template,
             readme: &readme,
-            title,
+            title: &cargo.name,
             badges,
-            license,
-            description,
-            version,
+            license: cargo.license.as_deref(),
+            description: cargo.description.as_deref(),
+            version: &cargo.version,
         })
     } else {
-        process_string(
-            readme,
-            title,
-            badges,
-            license,
-            options.add_title,
-            options.add_badges,
-            options.add_license,
-        )
+        process_string(readme, cargo, options)
     }
 }
 
@@ -116,23 +100,20 @@ fn process_template(input: TemplateInput) -> Result<String, String> {
 /// Process output without template
 fn process_string(
     mut readme: String,
-    title: &str,
-    badges: &[&str],
-    license: Option<&str>,
-    add_title: bool,
-    add_badges: bool,
-    add_license: bool,
+    cargo: &Manifest,
+    options: ReadmeOptions,
 ) -> Result<String, String> {
-    if add_title {
-        readme = prepend_title(readme, title);
+    if options.add_title {
+        readme = prepend_title(readme, &cargo.name);
     }
 
-    if add_badges {
-        readme = prepend_badges(readme, badges);
+    if options.add_badges {
+        let badges: Vec<&str> = cargo.badges.iter().map(AsRef::as_ref).collect();
+        readme = prepend_badges(readme, &badges);
     }
 
-    if add_license {
-        if let Some(license) = license {
+    if options.add_license {
+        if let Some(license) = cargo.license.as_deref() {
             readme = append_license(readme, license);
         }
     }
@@ -177,6 +158,8 @@ fn append_license(readme: String, license: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::TemplateInput;
+    use crate::config::Manifest;
+    use crate::readme::ReadmeOptions;
 
     const TEMPLATE_MINIMAL: &str = "{{readme}}";
     const TEMPLATE_WITH_TITLE: &str = "# {{crate}}\n\n{{readme}}";
@@ -330,15 +313,22 @@ mod tests {
     // process string
     #[test]
     fn render_minimal() {
-        let result = super::process_string("readme".to_owned(), "", &[], None, false, false, false);
+        let result = super::process_string(
+            "readme".to_owned(),
+            &manifest("", &[], None),
+            options(false, false, false),
+        );
         assert!(result.is_ok());
         assert_eq!("readme", result.unwrap());
     }
 
     #[test]
     fn render_title() {
-        let result =
-            super::process_string("readme".to_owned(), "title", &[], None, true, false, false);
+        let result = super::process_string(
+            "readme".to_owned(),
+            &manifest("title", &[], None),
+            options(true, false, false),
+        );
         assert!(result.is_ok());
         assert_eq!("# title\n\nreadme", result.unwrap());
     }
@@ -347,12 +337,8 @@ mod tests {
     fn render_badges() {
         let result = super::process_string(
             "readme".to_owned(),
-            "",
-            &["badge1", "badge2"],
-            None,
-            false,
-            true,
-            false,
+            &manifest("", &["badge1", "badge2"], None),
+            options(false, true, false),
         );
         assert!(result.is_ok());
         assert_eq!("badge1\nbadge2\n\nreadme", result.unwrap());
@@ -362,12 +348,8 @@ mod tests {
     fn render_license() {
         let result = super::process_string(
             "readme".to_owned(),
-            "",
-            &[],
-            Some("license"),
-            false,
-            false,
-            true,
+            &manifest("", &[], Some("license")),
+            options(false, false, true),
         );
         assert!(result.is_ok());
         assert_eq!("readme\n\nLicense: license", result.unwrap());
@@ -377,12 +359,8 @@ mod tests {
     fn render_full() {
         let result = super::process_string(
             "readme".to_owned(),
-            "title",
-            &["badge1", "badge2"],
-            Some("license"),
-            true,
-            true,
-            true,
+            &manifest("title", &["badge1", "badge2"], Some("license")),
+            options(true, true, true),
         );
         assert!(result.is_ok());
         assert_eq!(
@@ -395,12 +373,8 @@ mod tests {
     fn render_nothing() {
         let result = super::process_string(
             "readme".to_owned(),
-            "title",
-            &["badge1", "badge2"],
-            Some("license"),
-            false,
-            false,
-            false,
+            &manifest("title", &["badge1", "badge2"], Some("license")),
+            options(false, false, false),
         );
         assert!(result.is_ok());
         assert_eq!("readme", result.unwrap());
@@ -455,5 +429,28 @@ mod tests {
     fn append_license_with_empty_readme() {
         let result = super::append_license("".into(), "license");
         assert_eq!("License: license", result);
+    }
+
+    // helpers
+    /// Build a manifest with only the fields the output processors read.
+    fn manifest(name: &str, badges: &[&str], license: Option<&str>) -> Manifest {
+        Manifest {
+            name: name.to_owned(),
+            description: None,
+            license: license.map(ToOwned::to_owned),
+            lib: None,
+            bin: Vec::new(),
+            badges: badges.iter().map(|badge| badge.to_string()).collect(),
+            version: String::new(),
+        }
+    }
+
+    fn options(add_title: bool, add_badges: bool, add_license: bool) -> ReadmeOptions {
+        ReadmeOptions {
+            add_title,
+            add_badges,
+            add_license,
+            ..Default::default()
+        }
     }
 }
