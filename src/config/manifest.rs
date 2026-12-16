@@ -32,6 +32,7 @@ fn workspace_inherit_err(field: &str) -> String {
 #[derive(Debug)]
 pub struct Manifest {
     pub name: String,
+    pub description: Option<String>,
     pub license: Option<String>,
     pub lib: Option<ManifestLib>,
     pub bin: Vec<ManifestLib>,
@@ -50,6 +51,13 @@ impl Manifest {
             .ok_or_else(|| "Missing [package] section in Cargo.toml".to_string())?;
 
         let name = package.name.clone();
+
+        let description = package
+            .description
+            .as_ref()
+            .map(|d| d.get().map(|s| s.to_owned()))
+            .transpose()
+            .map_err(|_| workspace_inherit_err("description"))?;
 
         let license = package
             .license
@@ -83,6 +91,7 @@ impl Manifest {
 
         Ok(Manifest {
             name,
+            description,
             license,
             lib,
             bin,

@@ -17,10 +17,20 @@ pub fn render(
 
     let license: Option<&str> = cargo.license.as_ref().map(AsRef::as_ref);
 
+    let description: Option<&str> = cargo.description.as_ref().map(AsRef::as_ref);
+
     let version: &str = cargo.version.as_ref();
 
     if let Some(template) = template {
-        process_template(template, readme, title, badges, license, version)
+        process_template(
+            template,
+            readme,
+            title,
+            badges,
+            license,
+            description,
+            version,
+        )
     } else {
         process_string(
             readme,
@@ -40,6 +50,7 @@ pub fn render(
 /// - `{{readme}}` documentation extracted from the rust docs
 /// - `{{crate}}` crate name defined in `Cargo.toml`
 /// - `{{badges}}` badges defined in `Cargo.toml`
+/// - `{{description}}` description defined in `Cargo.toml`
 /// - `{{license}}` license defined in `Cargo.toml`
 /// - `{{version}}` version defined in `Cargo.toml`
 fn process_template(
@@ -48,6 +59,7 @@ fn process_template(
     title: &str,
     badges: &[&str],
     license: Option<&str>,
+    description: Option<&str>,
     version: &str,
 ) -> Result<String, String> {
     template = template.trim_end_matches("\n").to_owned();
@@ -75,6 +87,14 @@ fn process_template(
             eprintln!("Warn: {msg}");
         }
         template = template.replace("{{license}}", license.unwrap_or(""));
+    }
+
+    if template.contains("{{description}}") {
+        if description.is_none() {
+            let msg = "`{{description}}` was found in template but no description was provided";
+            eprintln!("Warn: {msg}");
+        }
+        template = template.replace("{{description}}", description.unwrap_or(""));
     }
 
     template = template.replace("{{version}}", version);
@@ -150,14 +170,15 @@ mod tests {
     const TEMPLATE_WITH_TITLE: &str = "# {{crate}}\n\n{{readme}}";
     const TEMPLATE_WITH_BADGES: &str = "{{badges}}\n\n{{readme}}";
     const TEMPLATE_WITH_LICENSE: &str = "{{readme}}\n\n{{license}}";
+    const TEMPLATE_WITH_DESCRIPTION: &str = "{{readme}}\n\n{{description}}";
     const TEMPLATE_WITH_VERSION: &str = "{{readme}}\n\n{{version}}";
     const TEMPLATE_FULL: &str =
-        "{{badges}}\n\n# {{crate}}\n\n{{readme}}\n\n{{license}}\n\n{{version}}";
+        "{{badges}}\n\n# {{crate}}\n\n{{readme}}\n\n{{description}}\n\n{{license}}\n\n{{version}}";
 
     // process template
     #[test]
     fn template_without_readme_should_fail() {
-        let result = super::process_template(String::new(), String::new(), "", &[], None, "");
+        let result = super::process_template(String::new(), String::new(), "", &[], None, None, "");
         assert!(result.is_err());
         assert_eq!("Missing `{{readme}}` in template", result.unwrap_err());
     }
@@ -169,6 +190,7 @@ mod tests {
             "readme".to_owned(),
             "",
             &[],
+            None,
             None,
             "",
         );
@@ -184,6 +206,7 @@ mod tests {
             "",
             &[],
             None,
+            None,
             "",
         );
         assert!(result.is_ok());
@@ -197,6 +220,7 @@ mod tests {
             "readme".to_owned(),
             "",
             &[],
+            None,
             None,
             "",
         );
@@ -212,6 +236,7 @@ mod tests {
             "title",
             &[],
             None,
+            None,
             "",
         );
         assert!(result.is_ok());
@@ -225,6 +250,7 @@ mod tests {
             "readme".to_owned(),
             "",
             &["badge1", "badge2"],
+            None,
             None,
             "",
         );
@@ -240,10 +266,41 @@ mod tests {
             "",
             &[],
             Some("license"),
+            None,
             "",
         );
         assert!(result.is_ok());
         assert_eq!("readme\n\nlicense", result.unwrap());
+    }
+
+    #[test]
+    fn template_with_description_tag_but_missing_description_should_warn() {
+        let result = super::process_template(
+            TEMPLATE_WITH_DESCRIPTION.to_owned(),
+            "readme".to_owned(),
+            "",
+            &[],
+            None,
+            None,
+            "",
+        );
+        assert!(result.is_ok());
+        assert_eq!("readme\n\n", result.unwrap());
+    }
+
+    #[test]
+    fn template_with_description() {
+        let result = super::process_template(
+            TEMPLATE_WITH_DESCRIPTION.to_owned(),
+            "readme".to_owned(),
+            "",
+            &[],
+            None,
+            Some("description"),
+            "",
+        );
+        assert!(result.is_ok());
+        assert_eq!("readme\n\ndescription", result.unwrap());
     }
 
     #[test]
@@ -253,6 +310,7 @@ mod tests {
             "readme".to_owned(),
             "",
             &[],
+            None,
             None,
             "3.0.1",
         );
@@ -268,11 +326,12 @@ mod tests {
             "title",
             &["badge1", "badge2"],
             Some("license"),
+            Some("description"),
             "3.0.2",
         );
         assert!(result.is_ok());
         assert_eq!(
-            "badge1\nbadge2\n\n# title\n\nreadme\n\nlicense\n\n3.0.2",
+            "badge1\nbadge2\n\n# title\n\nreadme\n\ndescription\n\nlicense\n\n3.0.2",
             result.unwrap()
         );
     }

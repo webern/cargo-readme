@@ -4,6 +4,7 @@ members = ["member"]
 [workspace.package]
 version = "1.2.3"
 license = "MIT"
+description = "A description inherited from the workspace root."
 edition = "2021"
 
 [workspace.dependencies]
