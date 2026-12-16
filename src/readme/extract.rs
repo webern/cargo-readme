@@ -105,16 +105,16 @@ mod tests {
     ];
 
     const INPUT_SINGLELINE: &str = "\
-                                    //! first line \n\
-                                    //! \n\
-                                    //! ``` \n\
-                                    //! let rust_code = \"safe\"; \n\
-                                    //! ``` \n\
-                                    //! \n\
-                                    //! ```C \n\
-                                    //! int i = 0; // no rust code \n\
-                                    //! ``` \n\
-                                    use std::any::Any; \n\
+                                    //! first line\n\
+                                    //!\n\
+                                    //! ```\n\
+                                    //! let rust_code = \"safe\";\n\
+                                    //! ```\n\
+                                    //!\n\
+                                    //! ```C\n\
+                                    //! int i = 0; // no rust code\n\
+                                    //! ```\n\
+                                    use std::any::Any;\n\
                                     fn main() {}";
 
     #[test]
@@ -125,18 +125,18 @@ mod tests {
     }
 
     const INPUT_MULTILINE: &str = "\
-                                   /*! \n\
-                                   first line \n\
-                                   \n\
-                                   ``` \n\
-                                   let rust_code = \"safe\"; \n\
-                                   ``` \n\
-                                   \n\
-                                   ```C \n\
-                                   int i = 0; // no rust code \n\
-                                   ``` \n\
-                                   */ \n\
-                                   use std::any::Any; \n\
+                                   /*!\n\
+                                   first line\n\
+                                  \n\
+                                   ```\n\
+                                   let rust_code = \"safe\";\n\
+                                   ```\n\
+                                  \n\
+                                   ```C\n\
+                                   int i = 0; // no rust code\n\
+                                   ```\n\
+                                   */\n\
+                                   use std::any::Any;\n\
                                    fn main() {}";
 
     #[test]
@@ -147,9 +147,9 @@ mod tests {
     }
 
     const INPUT_MIXED_SINGLELINE: &str = "\
-                                          //! singleline \n\
-                                          /*! \n\
-                                          multiline \n\
+                                          //! singleline\n\
+                                          /*!\n\
+                                          multiline\n\
                                           */";
 
     #[test]
@@ -161,9 +161,9 @@ mod tests {
     }
 
     const INPUT_MIXED_MULTILINE: &str = "\
-                                         /*! \n\
-                                         multiline \n\
-                                         */ \n\
+                                         /*!\n\
+                                         multiline\n\
+                                         */\n\
                                          //! singleline";
 
     #[test]
@@ -175,13 +175,13 @@ mod tests {
     }
 
     const INPUT_MULTILINE_NESTED_1: &str = "\
-                                            /*! \n\
-                                            level 0 \n\
-                                            /* \n\
-                                            level 1 \n\
-                                            */ \n\
-                                            level 0 \n\
-                                            */ \n\
+                                            /*!\n\
+                                            level 0\n\
+                                            /*\n\
+                                            level 1\n\
+                                            */\n\
+                                            level 0\n\
+                                            */\n\
                                             fn main() {}";
 
     const EXPECTED_MULTILINE_NESTED_1: &[&str] = &["level 0", "/*", "level 1", "*/", "level 0"];
@@ -194,17 +194,17 @@ mod tests {
     }
 
     const INPUT_MULTILINE_NESTED_2: &str = "\
-                                            /*! \n\
-                                            level 0 \n\
-                                            /* \n\
-                                            level 1 \n\
-                                            /* \n\
-                                            level 2 \n\
-                                            */ \n\
-                                            level 1 \n\
-                                            */ \n\
-                                            level 0 \n\
-                                            */ \n\
+                                            /*!\n\
+                                            level 0\n\
+                                            /*\n\
+                                            level 1\n\
+                                            /*\n\
+                                            level 2\n\
+                                            */\n\
+                                            level 1\n\
+                                            */\n\
+                                            level 0\n\
+                                            */\n\
                                             fn main() {}";
 
     const EXPECTED_MULTILINE_NESTED_2: &[&str] = &[
@@ -216,5 +216,27 @@ mod tests {
         let input = Cursor::new(INPUT_MULTILINE_NESTED_2.as_bytes());
         let result = extract_docs(input).unwrap();
         assert_eq!(result, EXPECTED_MULTILINE_NESTED_2);
+    }
+
+    // Two trailing spaces at the end of a Markdown line are a hard line break.
+    #[test]
+    fn preserve_markdown_hard_breaks_singleline_style() {
+        let input = "//! Line 1  \n//! Line 2  \n//! Line 3\n";
+        let result = extract_docs(Cursor::new(input.as_bytes())).unwrap();
+        assert_eq!(result, &["Line 1  ", "Line 2  ", "Line 3"]);
+    }
+
+    #[test]
+    fn preserve_markdown_hard_breaks_multiline_style() {
+        let input = "/*! Line 1  \nLine 2  \nLine 3  */\n";
+        let result = extract_docs(Cursor::new(input.as_bytes())).unwrap();
+        assert_eq!(result, &["Line 1  ", "Line 2  ", "Line 3  "]);
+    }
+
+    #[test]
+    fn preserve_trailing_spaces_with_crlf_line_endings() {
+        let input = "//! Line 1  \r\n//! Line 2  \r\n";
+        let result = extract_docs(Cursor::new(input.as_bytes())).unwrap();
+        assert_eq!(result, &["Line 1  ", "Line 2  "]);
     }
 }
