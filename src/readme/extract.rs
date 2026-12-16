@@ -69,21 +69,24 @@ fn extract_docs_multiline_style<R: Read>(
             }
         }
 
-        result.push(line.trim_end().to_owned());
+        result.push(line);
     }
 
     Ok(result)
 }
 
 /// Strip the "//!" or "/*!" from a line and a single whitespace
-fn normalize_line(mut line: String) -> String {
+///
+/// Only line endings are removed, so intentional trailing whitespace (such as the two spaces
+/// Markdown uses for a hard line break) is preserved.
+fn normalize_line(line: String) -> String {
+    let line = line.trim_end_matches(['\r', '\n']);
     if line.trim() == "//!" || line.trim() == "/*!" {
-        line.clear();
-        line
+        String::new()
     } else {
         // if the first character after the comment mark is " ", remove it
         let split_at = if line.find(" ") == Some(3) { 4 } else { 3 };
-        line.split_at(split_at).1.trim_end().to_owned()
+        line.split_at(split_at).1.to_owned()
     }
 }
 
