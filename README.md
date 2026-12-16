@@ -145,6 +145,19 @@ License: MY_LICENSE
 By default, `README.tpl` will be used as the template, but you can override it using the
 `--template` to choose a different template or `--no-template` to disable it.
 
+## Checking that a README is up to date
+
+`--check` renders the readme and compares it with the file it would have written, without
+touching that file. It is meant for CI, like `cargo fmt --check`:
+
+```sh
+cargo readme --check
+```
+
+The file compared against is `--output` when given, otherwise `README.md` next to
+`Cargo.toml`. A missing or out-of-date file makes the command exit with an error, so a CI job
+can fail on a stale README.
+
 ## Badges
 
 `crates.io` no longer renders the `[badges]` section of `Cargo.toml` on the crate page, but it
