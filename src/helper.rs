@@ -1,4 +1,4 @@
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
@@ -6,6 +6,7 @@ use cargo_readme::get_manifest;
 use cargo_readme::project;
 
 const DEFAULT_TEMPLATE: &str = "README.tpl";
+const DEFAULT_README: &str = "README.md";
 
 /// Get the project root from given path or defaults to current directory
 ///
@@ -85,6 +86,40 @@ pub fn write_output(dest: &mut Option<File>, readme: String) -> Result<(), Strin
     }
 
     Ok(())
+}
+
+/// Get the file that `--check` compares the generated readme against
+///
+/// A given `--output` path is used as is; otherwise the readme is expected next to `Cargo.toml`.
+pub fn get_check_target(project_root: &Path, output: Option<&str>) -> PathBuf {
+    match output {
+        Some(output) => PathBuf::from(output),
+        None => project_root.join(DEFAULT_README),
+    }
+}
+
+/// Check that a file already holds the generated readme
+///
+/// The comparison mirrors `write_output`: a generated file ends with a newline.
+pub fn check_output(target: &Path, readme: String) -> Result<(), String> {
+    let current = fs::read_to_string(target).map_err(|e| match e.kind() {
+        ErrorKind::NotFound => format!(
+            "'{}' does not exist; run `cargo readme -o {}` to create it",
+            target.display(),
+            target.display()
+        ),
+        _ => format!("Could not read file '{}': {}", target.display(), e),
+    })?;
+
+    if current == format!("{readme}\n") {
+        Ok(())
+    } else {
+        Err(format!(
+            "'{}' is out of date; run `cargo readme -o {}` to update it",
+            target.display(),
+            target.display()
+        ))
+    }
 }
 
 /// Find the default entrypoiny to read the doc comments from

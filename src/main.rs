@@ -75,6 +75,13 @@ struct ReadmeArgs {
     #[clap(long)]
     list_badges: bool,
 
+    /// Check whether the output file is up to date instead of writing it.
+    /// The file compared against is `--output` when given, otherwise `README.md` next to
+    /// `Cargo.toml`. Exits with an error when the file is missing or differs from the
+    /// generated readme, without modifying it. Meant for CI, like `cargo fmt --check`.
+    #[clap(long)]
+    check: bool,
+
     /// File to read from, relative to the current directory.
     /// If not provided, will try to use `src/lib.rs`, then `src/main.rs`. If neither file
     /// could be found, will look into `Cargo.toml` for a `[lib]`, then for a single `[[bin]]`.
@@ -110,8 +117,12 @@ fn execute(args: &ReadmeArgs) -> Result<(), String> {
     // get source file
     let mut source = helper::get_source(&project_root, args.input.as_deref())?;
 
-    // get destination file
-    let mut dest = helper::get_dest(args.output.as_deref())?;
+    // get destination file, unless we are only checking its contents
+    let mut dest = if args.check {
+        None
+    } else {
+        helper::get_dest(args.output.as_deref())?
+    };
 
     // get template file
     let mut template_file = if args.no_template {
@@ -132,7 +143,12 @@ fn execute(args: &ReadmeArgs) -> Result<(), String> {
     let readme =
         cargo_readme::generate_readme(&project_root, &mut source, template_file.as_mut(), options)?;
 
-    helper::write_output(&mut dest, readme)
+    if args.check {
+        let target = helper::get_check_target(&project_root, args.output.as_deref());
+        helper::check_output(&target, readme)
+    } else {
+        helper::write_output(&mut dest, readme)
+    }
 }
 
 // Print the supported badges and the attributes each one reads. Format mirrors the
