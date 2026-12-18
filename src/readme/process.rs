@@ -3,6 +3,7 @@
 //! Rewrite code block start tags, changing rustdoc into equivalent in markdown:
 //! - code blocks that rustdoc treats as rust are converted to "```rust"
 //! - "```text" has its language stripped, becoming a plain "```"
+//! - hidden-line markers (`# ` or a lone `#`) are dropped and a leading `##` is unescaped
 //! - markdown heading are indentend to be one level lower, so the crate name is at the top level
 
 use regex::Regex;
@@ -61,6 +62,26 @@ fn is_rust_code(info: &str) -> bool {
     !seen_custom_tag && (!seen_other_tags || seen_rust_tags)
 }
 
+/// Map a line in a rust code block to what rustdoc renders, or `None` if hidden.
+///
+/// Mirrors the rendered (HTML) view of rustdoc's `map_line`, an unpublished
+/// `rustc_private` function we cannot depend on directly, in
+/// `src/librustdoc/html/markdown.rs` of rust-lang/rust. A line whose first
+/// non-whitespace character is `#` followed by a literal space or end of line
+/// is hidden; a leading `##` escapes the marker and renders as one `#`. Note
+/// that a tab after `#` does not hide the line. To check for drift, diff
+/// `map_line` against this function.
+fn map_line(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.starts_with("##") {
+        Some(line.replacen("##", "#", 1))
+    } else if trimmed.starts_with("# ") || trimmed == "#" {
+        None
+    } else {
+        Some(line.to_owned())
+    }
+}
+
 /// A rustdoc error-code tag: `E` followed by exactly four ASCII digits (e.g. `E0277`).
 fn is_error_code(token: &str) -> bool {
     matches!(token.strip_prefix('E'), Some(rest) if rest.len() == 4 && rest.bytes().all(|b| b.is_ascii_digit()))
@@ -92,11 +113,13 @@ impl Processor {
         }
     }
 
-    pub fn process_line(&mut self, mut line: String) -> Option<String> {
-        // Skip lines that should be hidden in docs
-        if self.section == Section::CodeRust && line.trim_ascii_start().starts_with("# ") {
-            return None;
-        }
+    pub fn process_line(&mut self, line: String) -> Option<String> {
+        // Hide or unescape lines in rust code blocks the way rustdoc renders them
+        let mut line = if self.section == Section::CodeRust {
+            map_line(&line)?
+        } else {
+            line
+        };
 
         // indent heading when outside code
         if self.indent_headings && self.section == Section::None && line.starts_with("#") {
@@ -150,7 +173,32 @@ impl<S: Into<String>, I: Iterator<Item = S>> DocProcess<S> for I {}
 
 #[cfg(test)]
 mod tests {
-    use super::process_docs;
+    use super::{map_line, process_docs};
+
+    #[test]
+    fn map_line_matches_rustdoc() {
+        let cases: &[(&str, Option<&str>)] = &[
+            // Hidden: `#` followed by a literal space or end of line.
+            ("# hidden", None),
+            ("#", None),
+            ("#   ", None),
+            ("   # hidden", None),
+            ("#  two spaces", None),
+            // Escaped: `##` renders as a single `#`.
+            ("## shown", Some("# shown")),
+            ("##", Some("#")),
+            ("### heading", Some("## heading")),
+            ("  ## shown", Some("  # shown")),
+            ("##\tshown", Some("#\tshown")),
+            // `#` followed by anything else, including a tab, is visible.
+            ("#\tshown", Some("#\tshown")),
+            ("#tag", Some("#tag")),
+            ("#[attr]", Some("#[attr]")),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(map_line(input).as_deref(), *expected, "input: {input:?}");
+        }
+    }
 
     const INPUT_HIDDEN_LINE: &[&str] = &[
         "```",
@@ -167,6 +215,38 @@ mod tests {
     fn hide_line_in_rust_code_block() {
         let result = process_docs(INPUT_HIDDEN_LINE, true);
         assert_eq!(result, EXPECTED_HIDDEN_LINE);
+    }
+
+    const INPUT_HIDDEN_LINE_VARIANTS: &[&str] = &[
+        "```",
+        "# use std::fmt;",
+        "#",
+        "## let escaped = 1;",
+        "#tag",
+        "```",
+        "",
+        "```python",
+        "#",
+        "## not escaped",
+        "```",
+    ];
+
+    const EXPECTED_HIDDEN_LINE_VARIANTS: &[&str] = &[
+        "```rust",
+        "# let escaped = 1;",
+        "#tag",
+        "```",
+        "",
+        "```python",
+        "#",
+        "## not escaped",
+        "```",
+    ];
+
+    #[test]
+    fn hide_and_unescape_lines_in_rust_code_block() {
+        let result = process_docs(INPUT_HIDDEN_LINE_VARIANTS, true);
+        assert_eq!(result, EXPECTED_HIDDEN_LINE_VARIANTS);
     }
 
     const INPUT_NOT_HIDDEN_LINE: &[&str] = &[
