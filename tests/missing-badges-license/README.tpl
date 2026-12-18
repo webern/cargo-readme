@@ -4,4 +4,6 @@
 
 {{readme}}
 
+{{description}}
+
 License: {{license}}

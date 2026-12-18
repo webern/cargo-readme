@@ -108,6 +108,8 @@ content:
 
 # {{crate}}
 
+{{description}}
+
 {{readme}}
 
 Current version: {{version}}
@@ -123,6 +125,8 @@ The output will look like this
 [![Build Status](__badge_image__)](__badge_url__)
 
 # my_crate
+
+A crate that adds two numbers together.
 
 Current version: 3.0.0
 

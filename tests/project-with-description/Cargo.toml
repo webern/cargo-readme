@@ -1,0 +1,4 @@
+[package]
+name = "project-with-description"
+version = "0.1.0"
+description = "A test project with a description provided."
