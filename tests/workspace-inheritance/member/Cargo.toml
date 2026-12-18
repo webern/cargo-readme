@@ -2,6 +2,7 @@
 name = "workspace-member"
 version.workspace = true
 license.workspace = true
+description.workspace = true
 edition.workspace = true
 
 [badges]

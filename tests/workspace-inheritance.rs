@@ -4,6 +4,8 @@ const EXPECTED_TEMPLATE: &str = r#"[![Workflow Status](https://github.com/cargo-
 
 # workspace-member
 
+A description inherited from the workspace root.
+
 Current version: 1.2.3
 
 A test project using workspace inheritance.

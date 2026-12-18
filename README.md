@@ -108,6 +108,8 @@ content:
 
 # {{crate}}
 
+{{description}}
+
 {{readme}}
 
 Current version: {{version}}
@@ -123,6 +125,8 @@ The output will look like this
 [![Build Status](__badge_image__)](__badge_url__)
 
 # my_crate
+
+A crate that adds two numbers together.
 
 Current version: 3.0.0
 
@@ -144,6 +148,19 @@ License: MY_LICENSE
 
 By default, `README.tpl` will be used as the template, but you can override it using the
 `--template` to choose a different template or `--no-template` to disable it.
+
+## Checking that a README is up to date
+
+`--check` renders the readme and compares it with the file it would have written, without
+touching that file. It is meant for CI, like `cargo fmt --check`:
+
+```sh
+cargo readme --check
+```
+
+The file compared against is `--output` when given, otherwise `README.md` next to
+`Cargo.toml`. A missing or out-of-date file makes the command exit with an error, so a CI job
+can fail on a stale README.
 
 ## Badges
 
