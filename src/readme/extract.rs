@@ -27,11 +27,18 @@ fn extract_docs_singleline_style<R: Read>(
     reader: BufReader<R>,
 ) -> io::Result<Vec<String>> {
     let mut result = vec![normalize_line(first_line)];
+    // unclosed `[` of an inner attribute (e.g. `#![doc = ...]`) spanning several lines
+    let mut attribute_depth: isize = 0;
 
     for line in reader.lines() {
         let line = line?;
 
-        if line.starts_with("//!") {
+        if attribute_depth > 0 || line.trim_start().starts_with("#![") {
+            // inner attributes can be placed between doc comments, the docs
+            // continue after them
+            attribute_depth += line.matches('[').count() as isize;
+            attribute_depth -= line.matches(']').count() as isize;
+        } else if line.starts_with("//!") {
             result.push(normalize_line(line));
         } else if !line.trim().is_empty() {
             // doc ends, code starts
@@ -144,6 +151,31 @@ mod tests {
         let reader = Cursor::new(INPUT_MULTILINE.as_bytes());
         let result = extract_docs(reader).unwrap();
         assert_eq!(result, EXPECTED);
+    }
+
+    // https://github.com/webern/cargo-readme/issues/79
+    const INPUT_SINGLELINE_WITH_ATTRIBUTES: &str = "\
+                                                    //! start of document \n\
+                                                    //! \n\
+                                                    #![doc = include_str!(\"../README.md\")] \n\
+                                                    //! middle \n\
+                                                    #![cfg_attr( \n\
+                                                        docsrs, \n\
+                                                        feature(doc_cfg) \n\
+                                                    )] \n\
+                                                    #![deny(missing_docs)] \n\
+                                                    //! end of document \n\
+                                                    \n\
+                                                    pub fn hello() {}";
+
+    #[test]
+    fn extract_docs_singleline_style_continues_after_inner_attributes() {
+        let reader = Cursor::new(INPUT_SINGLELINE_WITH_ATTRIBUTES.as_bytes());
+        let result = extract_docs(reader).unwrap();
+        assert_eq!(
+            result,
+            &["start of document", "", "middle", "end of document"]
+        );
     }
 
     const INPUT_MIXED_SINGLELINE: &str = "\
